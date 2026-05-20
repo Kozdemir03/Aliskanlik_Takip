@@ -19,7 +19,7 @@ import useAuth from "@/hooks/useAuth";
 import HabitEkleModal from "@/components/HabitEkleModal";
 import HabitKart from "@/components/HabitKart";
 import EmptyState from "@/components/EmptyState";
-import { bildirimIptal, saatBildirimiPlanla } from "@/utils/bildirimler";
+import { bildirimIptal, saatBildirimiPlanla, gunBildirimiPlanla, iletilmisbildirimleriTemizle } from "@/utils/bildirimler";
 
 type Habit = Doc<"habits">;
 
@@ -59,7 +59,20 @@ export default function LiistelerEkrani() {
           intervalMinutes: habit.intervalMinutes,
         });
       } else {
+        // Gün modunda: zaten tiklendiyse geri açılamaz
+        const bugunTamamlandi = habit.completedDates.some(
+          (d) => new Date(d).toDateString() === new Date().toDateString()
+        );
+        if (bugunTamamlandi) return; // sessizce yoksay
         await toggleCheckIn({ id });
+        // Tamamlandı — iletilmiş bildirimleri temizle ve yarına yeniden planla
+        await iletilmisbildirimleriTemizle();
+        await gunBildirimiPlanla({
+          _id: id,
+          name: habit.name,
+          penalty: habit.penalty,
+          dailyTargetTime: habit.dailyTargetTime,
+        });
       }
     } catch {
       Alert.alert("Hata", "İşlem gerçekleştirilemedi.");

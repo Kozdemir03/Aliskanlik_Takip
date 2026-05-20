@@ -9,6 +9,11 @@ type Habit = Doc<"habits">;
 export function cezaAktifMi(habit: Habit): boolean {
   if (!habit.penalty?.trim()) return false;
 
+  const bugunStr = new Date().toDateString();
+
+  // Eklendiği gün ceza yok (grace day)
+  if (new Date(habit.startDate).toDateString() === bugunStr) return false;
+
   if (habit.durationUnit === "gün") {
     if (!habit.dailyTargetTime) return false;
 
@@ -21,17 +26,17 @@ export function cezaAktifMi(habit: Habit): boolean {
     if (simdiDakika < hedefDakikaToplam) return false;
 
     // Bugün tamamlandı mı?
-    const bugunStr = now.toDateString();
     const bugunTamamlandi = habit.completedDates.some(
       (d) => new Date(d).toDateString() === bugunStr
     );
     return !bugunTamamlandi;
   } else {
-    // saat modu
+    // saat modu — ilk tikten önce ceza yok (sadece startDate'ten itibaren sayılır)
     const toplamDakika =
       (habit.intervalHours ?? 0) * 60 + (habit.intervalMinutes ?? 0);
     if (toplamDakika <= 0) return false;
 
+    // Hiç tiklenmediyse startDate'ten say, ama eklenme günündeyse ceza verme
     const sonTikMs =
       habit.completedDates.length > 0
         ? Math.max(...habit.completedDates)

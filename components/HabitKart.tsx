@@ -45,11 +45,12 @@ export default function HabitKart({ habit, onTikle, onSil }: Props) {
 
   return (
     <View style={[s.kart, cezaVar && s.kartCeza]}>
-      {/* Sol: Tikle butonu */}
+      {/* Sol: Tikle butonu — gün modunda tiklendikten sonra devre dışı */}
       <TouchableOpacity
         style={s.checkbox}
         onPress={() => onTikle(habit._id)}
-        activeOpacity={0.7}
+        activeOpacity={habit.durationUnit === "gün" && tamamlandi ? 1 : 0.7}
+        disabled={habit.durationUnit === "gün" && tamamlandi}
       >
         <LinearGradient
           colors={tamamlandi ? colors.gradients.success : colors.gradients.muted}

@@ -29,7 +29,7 @@ export async function bildirimIzniIste(): Promise<boolean> {
   return status === "granted";
 }
 
-// Alışkanlığa ait bildirimi iptal et
+// Alışkanlığa ait bekleyen bildirimi iptal et
 export async function bildirimIptal(habitId: string) {
   const ids = await kayitliIdleriGetir();
   if (ids[habitId]) {
@@ -41,7 +41,21 @@ export async function bildirimIptal(habitId: string) {
   }
 }
 
-// Gün modu: her gün hedef saatte bildirim planla
+/**
+ * Tikleme sonrası iletilmiş bildirimleri temizle.
+ * Böylece "geç tikleme" durumunda ceza bildirimi bildirim merkezinde kalmaz.
+ */
+export async function iletilmisbildirimleriTemizle() {
+  try {
+    await Notifications.dismissAllNotificationsAsync();
+  } catch {}
+}
+
+/**
+ * Gün modu: hedef saatte ceza bildirimi planla.
+ * Hedef saat bugün için zaten geçtiyse yarına planla — anında tetiklenmeyi engeller.
+ * Tikleme tamamlandığında da bu fonksiyon çağrılmalı (yarına yeniden planlar).
+ */
 export async function gunBildirimiPlanla(habit: {
   _id: string;
   name: string;
@@ -53,6 +67,15 @@ export async function gunBildirimiPlanla(habit: {
 
   const [saat, dakika] = habit.dailyTargetTime.split(":").map(Number);
 
+  // Sonraki tetikleme zamanını hesapla
+  const hedef = new Date();
+  hedef.setHours(saat, dakika, 0, 0);
+
+  // Hedef saat bugün için geçtiyse yarına planla
+  if (hedef.getTime() <= Date.now()) {
+    hedef.setDate(hedef.getDate() + 1);
+  }
+
   const id = await Notifications.scheduleNotificationAsync({
     content: {
       title: `⏰ ${habit.name}`,
@@ -61,17 +84,16 @@ export async function gunBildirimiPlanla(habit: {
         : `${habit.name} alışkanlığını bugün tamamladın mı?`,
       sound: true,
     },
-    trigger: {
-      hour: saat,
-      minute: dakika,
-      repeats: true,
-    } as any,
+    trigger: { date: hedef } as any,
   });
 
   await idKaydet(habit._id, id);
 }
 
-// Saat modu: belirli bir süre sonra tek seferlik bildirim planla
+/**
+ * Saat modu: aralık kadar ileride tek seferlik ceza bildirimi planla.
+ * Her tikte yeniden çağrılmalı — süre tıklandıktan itibaren yeniden başlar.
+ */
 export async function saatBildirimiPlanla(habit: {
   _id: string;
   name: string;
@@ -79,6 +101,8 @@ export async function saatBildirimiPlanla(habit: {
   intervalHours?: number;
   intervalMinutes?: number;
 }) {
+  // Önce iletilmiş bildirimleri temizle (geç tikleme senaryosu)
+  await iletilmisbildirimleriTemizle();
   await bildirimIptal(habit._id);
 
   const toplamSaniye =
