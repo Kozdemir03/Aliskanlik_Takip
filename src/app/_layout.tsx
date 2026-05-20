@@ -4,6 +4,7 @@ import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { ThemeProvider } from "@/src/hooks/useTheme";
 import { AuthProvider } from "@/src/hooks/useAuth";
 import useAuth from "@/src/hooks/useAuth";
+import { bildirimIzniIste } from "@/src/utils/bildirimler";
 
 const convex = new ConvexReactClient(process.env.EXPO_PUBLIC_CONVEX_URL!, {
   unsavedChangesWarning: false,
@@ -16,13 +17,18 @@ function AuthGuard() {
 
   useEffect(() => {
     if (isLoading) return;
-    const inAuthGroup = segments[0] === "(tabs)";
-    if (!user && inAuthGroup) {
+    const inTabs = segments[0] === "(tabs)";
+    if (!user && inTabs) {
       router.replace("/giris");
-    } else if (user && !inAuthGroup && segments[0] !== "(tabs)") {
+    } else if (user && !inTabs) {
       router.replace("/(tabs)");
     }
   }, [user, isLoading, segments]);
+
+  // Bildirim izni iste
+  useEffect(() => {
+    if (user) bildirimIzniIste();
+  }, [user]);
 
   return null;
 }

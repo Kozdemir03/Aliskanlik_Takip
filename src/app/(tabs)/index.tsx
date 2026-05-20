@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   Alert,
   StatusBar,
+  StyleSheet,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -15,35 +16,20 @@ import { api } from "@/convex/_generated/api";
 import { Doc, Id } from "@/convex/_generated/dataModel";
 import useTheme from "@/src/hooks/useTheme";
 import useAuth from "@/src/hooks/useAuth";
-import { createHomeStyles } from "@/src/assets/styles/home.styles";
 import HabitEkleModal from "@/src/components/HabitEkleModal";
+import HabitKart from "@/src/components/HabitKart";
 import EmptyState from "@/src/components/EmptyState";
+import { bildirimIptal, saatBildirimiPlanla } from "@/src/utils/bildirimler";
 
 type Habit = Doc<"habits">;
 
-function bugunTamamlandi(habit: Habit): boolean {
-  const bugun = new Date();
-  bugun.setHours(0, 0, 0, 0);
-  const bugunTs = bugun.getTime();
-  return habit.completedDates.some((d) => {
-    const t = new Date(d);
-    t.setHours(0, 0, 0, 0);
-    return t.getTime() === bugunTs;
-  });
-}
-
-function ilerlemeHesapla(habit: Habit): number {
-  const gunler = habit.durationUnit === "saat"
-    ? habit.targetDuration / 24
-    : habit.durationUnit === "ay"
-    ? habit.targetDuration * 30
-    : habit.targetDuration;
-  return Math.min(100, Math.round((habit.completedDates.length / gunler) * 100));
+function bugunTamamlandi(h: Habit) {
+  const bugunStr = new Date().toDateString();
+  return h.completedDates.some((d) => new Date(d).toDateString() === bugunStr);
 }
 
 export default function LiistelerEkrani() {
   const { colors } = useTheme();
-  const s = createHomeStyles(colors);
   const { user } = useAuth();
   const [modalAcik, setModalAcik] = useState(false);
 
@@ -52,15 +38,30 @@ export default function LiistelerEkrani() {
     user ? { userId: user._id } : "skip"
   );
   const toggleCheckIn = useMutation(api.habits.toggleTodayCheckIn);
+  const addCheckIn = useMutation(api.habits.addCheckIn);
   const habitSil = useMutation(api.habits.deleteHabit);
 
   if (!user) return null;
-  const yukleniyor = habits === undefined;
 
-  const handleToggle = async (id: Id<"habits">) => {
+  const handleTikle = async (id: Id<"habits">) => {
+    const habit = habits?.find((h) => h._id === id);
+    if (!habit) return;
+
     try {
-      await toggleCheckIn({ id });
-    } catch (e) {
+      if (habit.durationUnit === "saat") {
+        // Saat modunda her tiklemede yeni timestamp ekle + bildirimi yenile
+        await addCheckIn({ id });
+        await saatBildirimiPlanla({
+          _id: id,
+          name: habit.name,
+          penalty: habit.penalty,
+          intervalHours: habit.intervalHours,
+          intervalMinutes: habit.intervalMinutes,
+        });
+      } else {
+        await toggleCheckIn({ id });
+      }
+    } catch {
       Alert.alert("Hata", "İşlem gerçekleştirilemedi.");
     }
   };
@@ -74,112 +75,90 @@ export default function LiistelerEkrani() {
         {
           text: "Sil",
           style: "destructive",
-          onPress: () => habitSil({ id }),
+          onPress: async () => {
+            await bildirimIptal(id);
+            await habitSil({ id });
+          },
         },
       ]
     );
   };
 
-  const renderHabit = ({ item }: { item: Habit }) => {
-    const tamamlandi = bugunTamamlandi(item);
-    const ilerleme = ilerlemeHesapla(item);
-    const baslangicTarihi = new Date(item.startDate).toLocaleDateString("tr-TR");
-
-    return (
-      <View style={s.habitItemWrapper}>
-        <LinearGradient colors={colors.gradients.surface} style={s.habitItem}>
-          {/* Checkbox */}
-          <TouchableOpacity
-            style={s.habitCheckbox}
-            onPress={() => handleToggle(item._id)}
-            activeOpacity={0.7}
-          >
-            <LinearGradient
-              colors={tamamlandi ? colors.gradients.success : colors.gradients.muted}
-              style={[
-                s.checkboxInner,
-                { borderColor: tamamlandi ? "transparent" : colors.border },
-              ]}
-            >
-              {tamamlandi && <Ionicons name="checkmark" size={16} color="#fff" />}
-            </LinearGradient>
-          </TouchableOpacity>
-
-          {/* İçerik */}
-          <View style={s.habitContent}>
-            <Text style={[s.habitName, tamamlandi && s.habitNameDone]}>
-              {item.name}
-            </Text>
-            {item.description ? (
-              <Text style={s.habitMeta} numberOfLines={1}>
-                {item.description}
-              </Text>
-            ) : null}
-            <Text style={s.habitMeta}>
-              🎯 {item.targetDuration} {item.durationUnit}  •  📅 {baslangicTarihi}
-            </Text>
-            {/* Progress bar */}
-            <View style={s.progressBarBg}>
-              <LinearGradient
-                colors={colors.gradients.primary}
-                style={[s.progressBarFill, { width: `${ilerleme}%` }]}
-              />
-            </View>
-            <Text style={s.habitProgress}>
-              {item.completedDates.length} gün tamamlandı  •  %{ilerleme}
-            </Text>
-          </View>
-
-          {/* Silme butonu */}
-          <TouchableOpacity
-            onPress={() => handleSil(item._id, item.name)}
-            style={s.actionButton}
-          >
-            <LinearGradient colors={colors.gradients.danger} style={s.actionButton}>
-              <Ionicons name="trash-outline" size={14} color="#fff" />
-            </LinearGradient>
-          </TouchableOpacity>
-        </LinearGradient>
-      </View>
-    );
-  };
-
   const bugunTamamlananSayi = habits?.filter(bugunTamamlandi).length ?? 0;
   const toplamSayi = habits?.length ?? 0;
+  const yukleniyor = habits === undefined;
 
   return (
     <LinearGradient colors={colors.gradients.background} style={s.container}>
       <StatusBar barStyle={colors.statusBarStyle} />
       <SafeAreaView style={s.safeArea}>
+
         {/* Header */}
         <View style={s.header}>
-          <Text style={s.headerTitle}>Merhaba, {user.name} 👋</Text>
-          <Text style={s.headerSubtitle}>
-            {toplamSayi > 0
-              ? `${bugunTamamlananSayi}/${toplamSayi} alışkanlık bugün tamamlandı`
-              : "İlk alışkanlığını eklemek için + butonuna bas"}
-          </Text>
+          <View>
+            <Text style={[s.headerTitle, { color: colors.text }]}>
+              Merhaba, {user.name} 👋
+            </Text>
+            <Text style={[s.headerSub, { color: colors.textMuted }]}>
+              {toplamSayi > 0
+                ? `${bugunTamamlananSayi} / ${toplamSayi} alışkanlık tamamlandı`
+                : "Henüz alışkanlık yok — ekle!"}
+            </Text>
+          </View>
+          {toplamSayi > 0 && (
+            <View style={[s.rozetKutu, { backgroundColor: colors.primary + "20" }]}>
+              <Text style={[s.rozetMetni, { color: colors.primary }]}>
+                {Math.round((bugunTamamlananSayi / toplamSayi) * 100)}%
+              </Text>
+            </View>
+          )}
         </View>
+
+        {/* Genel progress */}
+        {toplamSayi > 0 && (
+          <View style={s.genelProgress}>
+            <View style={[s.progressBg, { backgroundColor: colors.border }]}>
+              <LinearGradient
+                colors={colors.gradients.primary}
+                style={[
+                  s.progressDolu,
+                  { width: `${Math.round((bugunTamamlananSayi / toplamSayi) * 100)}%` as any },
+                ]}
+              />
+            </View>
+          </View>
+        )}
 
         {/* Liste */}
         {yukleniyor ? (
-          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name="hourglass-outline" size={40} color={colors.textMuted} />
+          <View style={s.yukleniyor}>
+            <Ionicons name="hourglass-outline" size={36} color={colors.textMuted} />
+            <Text style={[s.yukleniyorMetni, { color: colors.textMuted }]}>Yükleniyor...</Text>
           </View>
         ) : (
           <FlatList
             data={habits}
-            renderItem={renderHabit}
             keyExtractor={(item) => item._id}
-            style={s.habitList}
-            contentContainerStyle={s.habitListContent}
+            renderItem={({ item }) => (
+              <HabitKart
+                habit={item}
+                onTikle={handleTikle}
+                onSil={handleSil}
+              />
+            )}
             ListEmptyComponent={EmptyState}
+            style={s.liste}
+            contentContainerStyle={s.listeIcerik}
             showsVerticalScrollIndicator={false}
           />
         )}
 
         {/* FAB */}
-        <TouchableOpacity onPress={() => setModalAcik(true)} activeOpacity={0.85}>
+        <TouchableOpacity
+          onPress={() => setModalAcik(true)}
+          activeOpacity={0.85}
+          style={s.fabWrapper}
+        >
           <LinearGradient colors={colors.gradients.primary} style={s.fab}>
             <Ionicons name="add" size={30} color="#fff" />
           </LinearGradient>
@@ -194,3 +173,79 @@ export default function LiistelerEkrani() {
     </LinearGradient>
   );
 }
+
+const s = StyleSheet.create({
+  container: { flex: 1 },
+  safeArea: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  headerTitle: {
+    fontSize: 22,
+    fontWeight: "800",
+    letterSpacing: -0.4,
+  },
+  headerSub: {
+    fontSize: 13,
+    marginTop: 2,
+  },
+  rozetKutu: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+  },
+  rozetMetni: {
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  genelProgress: {
+    paddingHorizontal: 20,
+    marginBottom: 12,
+  },
+  progressBg: {
+    height: 6,
+    borderRadius: 99,
+    overflow: "hidden",
+  },
+  progressDolu: {
+    height: 6,
+    borderRadius: 99,
+  },
+  liste: { flex: 1 },
+  listeIcerik: {
+    paddingHorizontal: 16,
+    paddingBottom: 100,
+    flexGrow: 1,
+  },
+  yukleniyor: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  yukleniyorMetni: {
+    fontSize: 14,
+  },
+  fabWrapper: {
+    position: "absolute",
+    bottom: 24,
+    alignSelf: "center",
+  },
+  fab: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#7c3aed",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.45,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+});
